@@ -23,6 +23,9 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, LunarUser
 {
     use HasApiTokens, HasFactory, HasRoles, LunarUser, Notifiable, SoftDeletes;
 
+    /** @var array{guest_id: string, device_id: string, device_name: string, owner_user_id: int|null, owner_name: string|null, request_device_id: int}|null */
+    private ?array $tabletGuestRemoval = null;
+
     protected $fillable = [
         'username',
         'is_admin',
@@ -211,6 +214,26 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, LunarUser
             ->first();
     }
 
+    public function deleteFromTabletGuestRemoval(Guest $guest, Device $tablet, UserDevice $requestDevice): ?bool
+    {
+        $ownerUserId = $tablet->user_id ?? $tablet->machine()->value('user_id');
+
+        $this->tabletGuestRemoval = [
+            'guest_id' => $guest->getKey(),
+            'device_id' => $tablet->getKey(),
+            'device_name' => $tablet->name,
+            'owner_user_id' => $ownerUserId,
+            'owner_name' => $ownerUserId === null ? null : static::withTrashed()->whereKey($ownerUserId)->value('name'),
+            'request_device_id' => $requestDevice->getKey(),
+        ];
+
+        try {
+            return $this->delete();
+        } finally {
+            $this->tabletGuestRemoval = null;
+        }
+    }
+
     public function deletionAudit(): ?array
     {
         $activity = $this->latestDeletionActivity();
@@ -225,6 +248,7 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, LunarUser
         return [
             'type' => $properties->get('deletion_type', 'system'),
             'deleted_at' => $activity->created_at?->toISOString(),
+            'tablet_guest_removal' => $properties->get('tablet_guest_removal'),
             'actor' => $causer ? [
                 'id' => $causer->getKey(),
                 'name' => $causer->name,
@@ -249,6 +273,7 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, LunarUser
                 'deleted_user_email' => $this->email,
                 'actor_user_id' => $actor?->getKey(),
                 'actor_is_admin' => (bool) ($actor?->is_admin ?? false),
+                'tablet_guest_removal' => $this->tabletGuestRemoval,
             ])
             ->log('user-deleted');
     }

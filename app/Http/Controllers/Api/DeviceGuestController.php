@@ -195,7 +195,7 @@ class DeviceGuestController extends Controller
             ->firstOrFail();
 
         try {
-            DB::transaction(function () use ($guest, $device): void {
+            DB::transaction(function () use ($guest, $device, $request): void {
                 $user = $guest->user()->lockForUpdate()->first();
                 $guest->delete();
 
@@ -206,7 +206,7 @@ class DeviceGuestController extends Controller
                 if ($user->isGuest() && ! Guest::whereBelongsTo($user)->exists()) {
                     $user->tokens()->delete();
                     $user->customers()->detach();
-                    $user->delete();
+                    $user->deleteFromTabletGuestRemoval($guest, $device, $request->device);
 
                     return;
                 }

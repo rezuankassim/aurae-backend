@@ -68,6 +68,14 @@ export interface User {
             email: string;
             is_admin: boolean;
         } | null;
+        tablet_guest_removal?: {
+            guest_id: string;
+            device_id: string;
+            device_name: string;
+            owner_user_id: number | null;
+            owner_name: string | null;
+            request_device_id: number;
+        } | null;
     } | null;
     [key: string]: unknown;
 }

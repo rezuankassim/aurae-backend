@@ -23,6 +23,7 @@ const breadcrumbs: BreadcrumbItem[] = [
 
 export default function UsersShow({ user }: { user: User }) {
     const deletionAudit = user.deletion_audit;
+    const tabletGuestRemoval = deletionAudit?.tablet_guest_removal;
 
     return (
         <AppLayout breadcrumbs={breadcrumbs}>
@@ -90,12 +91,35 @@ export default function UsersShow({ user }: { user: User }) {
                                                 ? 'Self'
                                                 : deletionAudit?.actor
                                                   ? `${deletionAudit.actor.name} (${deletionAudit.actor.email})`
-                                                  : 'Unknown/system'}
+                                                  : tabletGuestRemoval
+                                                    ? 'No authenticated user'
+                                                    : 'Unknown/system'}
                                         </p>
                                         <p className="text-sm text-muted-foreground">
                                             {deletionAudit?.deleted_at ? dayjs(deletionAudit.deleted_at).format('DD MMM YYYY, HH:mm') : '-'}
                                         </p>
                                     </div>
+                                )}
+
+                                {user.deleted_at && tabletGuestRemoval && (
+                                    <dl className="grid gap-2">
+                                        <dt className="text-sm font-medium">Deletion source</dt>
+                                        <dd>Tablet guest removal</dd>
+                                        <dt className="text-sm font-medium">Matched tablet</dt>
+                                        <dd>
+                                            {tabletGuestRemoval.device_name} ({tabletGuestRemoval.device_id})
+                                        </dd>
+                                        <dt className="text-sm font-medium">Linked tablet owner</dt>
+                                        <dd>
+                                            {tabletGuestRemoval.owner_user_id === null
+                                                ? 'No linked account'
+                                                : `${tabletGuestRemoval.owner_name ?? 'Account'} (#${tabletGuestRemoval.owner_user_id})`}
+                                        </dd>
+                                        <dt className="text-sm font-medium">Request device record</dt>
+                                        <dd>#{tabletGuestRemoval.request_device_id}</dd>
+                                        <dt className="text-sm font-medium">Guest profile ID</dt>
+                                        <dd>{tabletGuestRemoval.guest_id}</dd>
+                                    </dl>
                                 )}
                             </CardContent>
                         </Card>

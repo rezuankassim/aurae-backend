@@ -1,8 +1,11 @@
 <?php
 
 use App\Models\Device;
+use App\Models\Machine;
 use App\Models\User;
+use App\Models\UserDevice;
 use Illuminate\Support\Facades\Mail;
+use Inertia\Testing\AssertableInertia as Assert;
 
 beforeEach(function () {
     $this->device = Device::create([
@@ -61,7 +64,7 @@ test('removing a tablet guest preserves the registered customer account and its 
     'registered after guest creation' => true,
 ]);
 
-test('a temporary guest account survives until its last tablet profile is removed', function () {
+test('removing the last tablet profile deletes the temporary guest with device attribution', function (?string $ownerLink) {
     $user = User::factory()->create(['is_guest' => true]);
     $customer = $user->getOrCreateCustomer();
     $guestData = [
@@ -71,11 +74,23 @@ test('a temporary guest account survives until its last tablet profile is remove
         'user_id' => $user->id,
     ];
     $firstGuest = $this->device->guests()->create($guestData);
+    $owner = $ownerLink === null ? null : User::factory()->create();
     $otherDevice = Device::create([
         'uuid' => 'another-guest-removal-tablet',
         'name' => 'Another Guest Removal Tablet',
         'status' => 1,
+        'user_id' => $ownerLink === 'tablet' ? $owner->id : null,
     ]);
+    if ($ownerLink === 'machine') {
+        Machine::create([
+            'serial_number' => 'AUR20269803',
+            'name' => 'Guest Tablet Machine',
+            'status' => 1,
+            'device_id' => $otherDevice->id,
+            'user_id' => $owner->id,
+        ]);
+    }
+
     $lastGuest = $otherDevice->guests()->create($guestData);
     $firstToken = $user->createToken("guest-{$firstGuest->id}-device-{$this->device->uuid}")->accessToken;
     $lastToken = $user->createToken("guest-{$lastGuest->id}-device-{$otherDevice->uuid}")->accessToken;
@@ -98,4 +113,34 @@ test('a temporary guest account survives until its last tablet profile is remove
     $this->assertModelMissing($lastToken);
     $this->assertSoftDeleted($user);
     expect($user->customers()->exists())->toBeFalse();
-});
+
+    $requestDevice = UserDevice::where('udid', 'GUEST-REMOVAL-TABLET')->sole();
+    $tabletGuestRemoval = [
+        'guest_id' => $lastGuest->id,
+        'device_id' => $otherDevice->id,
+        'device_name' => $otherDevice->name,
+        'owner_user_id' => $owner?->id,
+        'owner_name' => $owner?->name,
+        'request_device_id' => $requestDevice->id,
+    ];
+
+    $activity = $user->latestDeletionActivity();
+    expect($activity->causer_id)->toBeNull()
+        ->and($activity->properties->get('deletion_type'))->toBe('system')
+        ->and($activity->properties->get('tablet_guest_removal'))->toEqual($tabletGuestRemoval);
+
+    $otherDevice->update(['name' => 'Renamed Tablet', 'user_id' => null]);
+
+    $admin = User::factory()->create(['is_admin' => true]);
+    $this->actingAs($admin)->get(route('admin.users.show', $user->id))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('admin/users/show')
+            ->where('user.deletion_audit.actor', null)
+            ->where('user.deletion_audit.tablet_guest_removal', $tabletGuestRemoval)
+        );
+})->with([
+    'owner linked to the tablet' => 'tablet',
+    'owner linked through the machine' => 'machine',
+    'tablet without a linked owner' => null,
+]);

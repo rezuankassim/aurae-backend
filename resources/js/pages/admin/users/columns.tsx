@@ -70,7 +70,7 @@ export const columns = (showDeleted: boolean): ColumnDef<User>[] => [
         ? [
               {
                   id: 'deleted_by',
-                  header: 'Deleted by',
+                  header: 'Deleted by / source',
                   cell: ({ row }) => {
                       if (!row.original.deleted_at) {
                           return '-';
@@ -80,6 +80,10 @@ export const columns = (showDeleted: boolean): ColumnDef<User>[] => [
 
                       if (!audit) {
                           return 'Unknown';
+                      }
+
+                      if (audit.tablet_guest_removal) {
+                          return 'Tablet guest removal';
                       }
 
                       if (audit.type === 'self') {
