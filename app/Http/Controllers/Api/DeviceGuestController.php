@@ -10,6 +10,7 @@ use App\Models\Device;
 use App\Models\Guest;
 use App\Models\LoginActivity;
 use App\Models\User;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -34,8 +35,9 @@ class DeviceGuestController extends Controller
 
             $username = 'guest_'.Str::slug($request->phone).'_'.Str::random(6);
 
-            if (User::where('phone', $request->phone)->exists()) {
-                $user = User::where('phone', $request->phone)->first();
+            $user = User::where('phone', $request->phone)->lockForUpdate()->first();
+
+            if ($user) {
                 $customer = $user->customers()->first();
             } else {
                 $user = User::create([
@@ -136,7 +138,7 @@ class DeviceGuestController extends Controller
             'last_logged_in_at' => now(),
         ]);
 
-        $tokenName = "guest-{$guest->id}-device-{$device->uuid}";
+        $tokenName = $this->guestTokenName($guest, $device);
         $token = $guest->user->createToken($tokenName)->plainTextToken;
         $guest->token = $token;
 
@@ -180,7 +182,7 @@ class DeviceGuestController extends Controller
             ]);
     }
 
-    public function destroy(Request $request, string $guestId)
+    public function destroy(Request $request, string $guestId): BaseResource|JsonResponse
     {
         $request->validate([
             'device_uuid' => ['required', 'exists:devices,uuid'],
@@ -193,26 +195,24 @@ class DeviceGuestController extends Controller
             ->firstOrFail();
 
         try {
-            DB::beginTransaction();
+            DB::transaction(function () use ($guest, $device): void {
+                $user = $guest->user()->lockForUpdate()->first();
+                $guest->delete();
 
-            $user = $guest->user;
-            $customer = $guest->customer;
-
-            $guest->delete();
-
-            if ($user) {
-                $user->tokens()->delete();
-
-                if ($customer) {
-                    DB::table('lunar_customer_user')
-                        ->where('user_id', $user->id)
-                        ->delete();
+                if (! $user) {
+                    return;
                 }
 
-                $user->delete();
-            }
+                if ($user->isGuest() && ! Guest::whereBelongsTo($user)->exists()) {
+                    $user->tokens()->delete();
+                    $user->customers()->detach();
+                    $user->delete();
 
-            DB::commit();
+                    return;
+                }
+
+                $user->tokens()->where('name', $this->guestTokenName($guest, $device))->delete();
+            });
 
             return BaseResource::make([])
                 ->additional([
@@ -220,8 +220,6 @@ class DeviceGuestController extends Controller
                     'message' => 'Guest deleted successfully.',
                 ]);
         } catch (\Exception $e) {
-            DB::rollBack();
-
             return BaseResource::make([])
                 ->additional([
                     'status' => 500,
@@ -230,5 +228,10 @@ class DeviceGuestController extends Controller
                 ->response()
                 ->setStatusCode(500);
         }
+    }
+
+    private function guestTokenName(Guest $guest, Device $device): string
+    {
+        return "guest-{$guest->id}-device-{$device->uuid}";
     }
 }

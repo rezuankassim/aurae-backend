@@ -131,6 +131,11 @@ class AuthenticationController extends Controller
 
         if ($isOnboarding) {
             $user = DB::transaction(function () use ($request, $existingUser) {
+                $existingUser = User::query()
+                    ->whereKey($existingUser->getKey())
+                    ->where('is_guest', true)
+                    ->lockForUpdate()
+                    ->firstOrFail();
 
                 $existingUser->update([
                     'name' => $request->name,
